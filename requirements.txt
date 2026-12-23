@@ -1,0 +1,14 @@
+fastapi
+uvicorn[standard]
+pydantic
+numpy
+torch
+torchvision
+Pillow
+aiofiles
+python-multipart
+opencv-python
+pyyaml
+scikit-learn
+rasterio
+requests
