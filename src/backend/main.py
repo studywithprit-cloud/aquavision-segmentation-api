@@ -9,6 +9,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+from starlette.concurrency import run_in_threadpool
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from PIL import Image, UnidentifiedImageError
@@ -29,14 +30,16 @@ def health() -> dict[str, str]:
     model_path = Path(os.getenv("AQUAVISION_MODEL_PATH", "models/unet.pth")).expanduser()
     return {
         "status": "ok",
-        "model": "ready" if model_path.is_file() else "not configured",
+        "model": "checkpoint present" if model_path.is_file() else "not configured",
     }
 
 
 @app.post("/predict")
 async def predict(file: UploadFile = File(...)) -> dict[str, object]:
-    content = await file.read(MAX_UPLOAD_BYTES + 1)
-    await file.close()
+    try:
+        content = await file.read(MAX_UPLOAD_BYTES + 1)
+    finally:
+        await file.close()
     if not content:
         raise HTTPException(status_code=400, detail="Choose an image to analyze.")
     if len(content) > MAX_UPLOAD_BYTES:
@@ -46,7 +49,7 @@ async def predict(file: UploadFile = File(...)) -> dict[str, object]:
         with Image.open(BytesIO(content)) as image:
             if image.format not in {"JPEG", "PNG", "WEBP"}:
                 raise HTTPException(status_code=415, detail="Use a JPEG, PNG, or WebP image.")
-            if max(image.size) > MAX_IMAGE_DIMENSION:
+            if max(image.size) > MAX_IMAGE_DIMENSION or image.width * image.height > 16000000:
                 raise HTTPException(status_code=413, detail="Image dimensions are too large.")
             image.verify()
     except HTTPException:
@@ -59,7 +62,9 @@ async def predict(file: UploadFile = File(...)) -> dict[str, object]:
         with tempfile.NamedTemporaryFile(suffix=".image", delete=False) as temp_file:
             temp_path = temp_file.name
             temp_file.write(content)
-        result = predict_from_file(temp_path)
+        result = await run_in_threadpool(predict_from_file, temp_path)
+    except ImportError as error:
+        raise HTTPException(status_code=503, detail="Install the inference dependencies.") from error
     except ModelNotConfiguredError as error:
         raise HTTPException(status_code=503, detail=str(error)) from error
     except Exception as error:
@@ -68,6 +73,22 @@ async def predict(file: UploadFile = File(...)) -> dict[str, object]:
         if temp_path:
             Path(temp_path).unlink(missing_ok=True)
 
+    return save_mask(result)
+
+
+@app.get("/demo")
+def demo():
+    """Generate a geometric test pattern without running a trained model."""
+    y, x = np.ogrid[:128, :128]
+    circle = (x - 64)**2 + (y - 64)**2 <= 36**2
+    from fastapi.responses import Response
+    ok, encoded = cv2.imencode(".png", circle.astype(np.uint8) * 255)
+    if not ok:
+        raise HTTPException(status_code=500, detail="Could not create demo.")
+    return Response(encoded.tobytes(), media_type="image/png", headers={"X-Mask-Source": "synthetic"})
+
+
+def save_mask(result):
     mask = np.asarray(result.get("mask"))
     score = result.get("score")
     if mask.ndim != 2 or mask.size == 0 or not np.isfinite(mask).all():

@@ -5,10 +5,8 @@ from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
-import torch
 from PIL import Image
 
-from src.backend.models.unet import UNet
 
 class ModelNotConfiguredError(RuntimeError):
     """Raised when no trained AquaVision weights are available."""
@@ -22,6 +20,9 @@ def _load_model() -> tuple[UNet, torch.device]:
             "No trained segmentation weights found. Set AQUAVISION_MODEL_PATH to a validated checkpoint."
         )
 
+    import torch
+    from src.backend.models.unet import UNet
+
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     checkpoint = torch.load(weights_path, map_location=device, weights_only=True)
     state_dict = checkpoint.get("state_dict", checkpoint) if isinstance(checkpoint, dict) else checkpoint
@@ -34,6 +35,7 @@ def _load_model() -> tuple[UNet, torch.device]:
 def predict_from_file(file_path: str) -> dict[str, object]:
     """Create a segmentation mask using configured, trained UNet weights."""
     model, device = _load_model()
+    import torch
     with Image.open(file_path) as source:
         image = source.convert("RGB")
         original_size = image.size
