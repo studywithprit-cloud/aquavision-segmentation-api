@@ -39,3 +39,10 @@ class MaskTests(unittest.TestCase):
             self.assertEqual(result.status_code, 200)
             self.assertFalse(Path(model.call_args.args[0]).exists())
             self.assertEqual(self.client.get(result.json()["mask_url"]).headers["content-type"], "image/png")
+
+    def test_reject_multiple_frames(self):
+        buf = BytesIO()
+        Image.new("RGB", (12, 12), "red").save(
+            buf, format="PNG", save_all=True,
+            append_images=[Image.new("RGB", (12, 12), "blue")])
+        self.assertEqual(self.send(buf.getvalue()).status_code, 415)

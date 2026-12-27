@@ -30,3 +30,7 @@ The training script is incomplete and no trained checkpoint is included. The rep
 Run python -m pip install fastapi uvicorn httpx python-multipart numpy pillow opencv-python-headless in a virtual environment. Run python -m unittest -v and python -m uvicorn src.backend.main:app from the repository root.
 
 GET /demo renders a synthetic circle mask in memory. It uses no model or uploaded image. GET /health reports checkpoint presence only. POST /predict returns 503 until dependencies and trained weights are configured. The upload limit is 10 MiB and 16 million pixels. Generated prediction files remain on disk. Keep this demo local and use synthetic images only.
+
+## Require single-frame images for mask generation
+
+One mask requires one still image. Animated uploads return HTTP 415 before inference.
