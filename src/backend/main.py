@@ -53,6 +53,7 @@ async def predict(file: UploadFile = File(...)) -> dict[str, object]:
                 raise HTTPException(status_code=415, detail="Use a JPEG, PNG, or WebP image.")
             if max(image.size) > MAX_IMAGE_DIMENSION or image.width * image.height > 16000000:
                 raise HTTPException(status_code=413, detail="Image dimensions are too large.")
+            size = (image.height, image.width)
             image.verify()
     except HTTPException:
         raise
@@ -68,14 +69,14 @@ async def predict(file: UploadFile = File(...)) -> dict[str, object]:
     except ImportError as error:
         raise HTTPException(status_code=503, detail="Install the inference dependencies.") from error
     except ModelNotConfiguredError as error:
-        raise HTTPException(status_code=503, detail=str(error)) from error
+        raise HTTPException(status_code=503, detail="No compatible model is configured.") from error
     except Exception as error:
         raise HTTPException(status_code=500, detail="The image could not be analyzed.") from error
     finally:
         if temp_path:
             Path(temp_path).unlink(missing_ok=True)
 
-    return save_mask(result)
+    return save_mask(result, size)
 
 
 @app.get("/demo")
@@ -90,10 +91,10 @@ def demo():
     return Response(encoded.tobytes(), media_type="image/png", headers={"X-Mask-Source": "synthetic"})
 
 
-def save_mask(result):
+def save_mask(result, size):
     mask = np.asarray(result.get("mask"))
     score = result.get("score")
-    if mask.ndim != 2 or mask.size == 0 or not np.isfinite(mask).all():
+    if mask.shape != size or not np.isin(mask, [0, 255]).all():
         raise HTTPException(status_code=500, detail="The model returned an invalid segmentation mask.")
     if not isinstance(score, (int, float)) or not np.isfinite(score) or not 0 <= score <= 1:
         raise HTTPException(status_code=500, detail="The model returned an invalid score.")

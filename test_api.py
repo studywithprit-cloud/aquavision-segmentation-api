@@ -46,3 +46,9 @@ class MaskTests(unittest.TestCase):
             buf, format="PNG", save_all=True,
             append_images=[Image.new("RGB", (12, 12), "blue")])
         self.assertEqual(self.send(buf.getvalue()).status_code, 415)
+
+    def test_reject_wrong_dimensions_and_nonbinary_output(self):
+        with patch.object(main, "predict_from_file") as model:
+            for mask in [np.zeros((1,1)), np.full((12,12), 128)]:
+                model.return_value = {"mask":mask, "score":0.5}
+                self.assertEqual(self.send(self.png).status_code, 500)
